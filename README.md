@@ -18,7 +18,7 @@ A cross-platform paint application built with [Flutter](https://flutter.dev). Dr
   - Add and remove frames, each holding their own drawing
   - Per-frame display duration (50 ms – 5 s)
   - Adjustable framerate (6, 8, 12, 15, 24, 30, or 60 FPS)
-  - Export as **MP4 video** while in movie mode (requires ffmpeg on desktop; uses ffmpeg.wasm on web)
+  - Export as **MP4 video** while in movie mode (requires ffmpeg on desktop; uses a self-hosted single-threaded ffmpeg.wasm build on web)
 - **Light & dark theme** — follows your system preference via Material 3
 
 ## Supported platforms
@@ -73,6 +73,32 @@ flutter test
 flutter analyze
 ```
 
+## Deploy to GitHub Pages
+
+The repository includes a GitHub Actions workflow
+(`.github/workflows/deploy-pages.yml`) that builds the web app and publishes
+`build/web` to GitHub Pages on every push to `main`.
+
+1. In the repository settings, open **Pages** and set **Source** to
+   **GitHub Actions**.
+2. Push to `main` (or run the workflow manually).
+
+The workflow derives the correct `--base-href` from the repository name, so the
+app is served correctly at `https://<user>.github.io/<repository>/`.
+
+To produce the same build locally:
+
+```bash
+flutter build web --release --base-href /Aleka/
+```
+
+The deployable output is written to `build/web`.
+
+Video export on the web uses a self-hosted, single-threaded `ffmpeg.wasm`
+build in `web/ffmpeg/`. It does not require `SharedArrayBuffer`, so it works on
+GitHub Pages without the `Cross-Origin-Opener-Policy` and
+`Cross-Origin-Embedder-Policy` headers.
+
 ## .aleka file format
 
 A `.aleka` file is a human-readable JSON document:
@@ -110,6 +136,7 @@ lib/
 ├── movie_timeline.dart   # Timeline widget with frame thumbnails & controls
 ├── video_export.dart     # MP4 video encoder (ffmpeg desktop / ffmpeg.wasm web)
 ├── video_export_web.dart # Web-specific MP4 export via ffmpeg.wasm
+├── video_export_timing.dart # Per-frame duration → constant-frame-rate repeats
 ├── video_export_stub.dart# Non-web video export stub
 ├── web_download_web.dart # Web-specific file download (dart:html)
 └── web_download_stub.dart# Non-web download stub

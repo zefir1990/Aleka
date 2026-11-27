@@ -12,6 +12,7 @@ import 'package:aleka/aleka_file.dart';
 import 'package:aleka/movie_controller.dart';
 import 'package:aleka/movie_timeline.dart';
 import 'package:aleka/video_export.dart';
+import 'package:aleka/video_export_timing.dart';
 import 'package:aleka/video_export_web.dart';
 import 'package:image/image.dart' as img;
 
@@ -1582,6 +1583,14 @@ void main() {
   // Video export tests
   // -------------------------------------------------------------------------
   group('Video export', () {
+    test('frame repeat counts convert durations to output frames', () {
+      expect(videoFrameRepeatCounts([500], 12), [6]);
+      expect(videoFrameRepeatCounts([500, 250], 12), [6, 3]);
+      expect(videoFrameRepeatCounts([1000], 60), [60]);
+      expect(videoFrameRepeatCounts([50], 12), [1]);
+      expect(videoFrameRepeatCounts([], 12), isEmpty);
+    });
+
     test('empty frames returns error', () async {
       final result = await encodeVideo(pngFrames: [], delaysMs: [], fps: 12);
       expect(result.bytes, isNull);

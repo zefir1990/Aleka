@@ -3,8 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 
-import 'video_export_stub.dart'
-    if (dart.library.html) 'video_export_web.dart';
+import 'video_export_stub.dart' if (dart.library.html) 'video_export_web.dart';
+import 'video_export_timing.dart';
 
 /// Result of a video encoding operation.
 ///
@@ -15,11 +15,12 @@ import 'video_export_stub.dart'
 typedef VideoEncodeResult = ({Uint8List? bytes, String? error});
 
 /// Signature for pluggable video encoding — used for testability.
-typedef EncodeVideoFn = Future<VideoEncodeResult> Function({
-  required List<Uint8List> pngFrames,
-  required List<int> delaysMs,
-  required double fps,
-});
+typedef EncodeVideoFn =
+    Future<VideoEncodeResult> Function({
+      required List<Uint8List> pngFrames,
+      required List<int> delaysMs,
+      required double fps,
+    });
 
 /// Encodes a list of PNG frames into an MP4 video.
 ///
@@ -39,6 +40,10 @@ Future<VideoEncodeResult> encodeVideo({
 }) async {
   if (pngFrames.isEmpty) {
     return (bytes: null, error: 'No frames to encode.');
+  }
+
+  if (delaysMs.length != pngFrames.length) {
+    return (bytes: null, error: 'Frame count and delay count do not match.');
   }
 
   if (kIsWeb) {
@@ -64,53 +69,52 @@ Future<VideoEncodeResult> _encodeVideoDesktop(
     // Write frames to a temp directory.
     final tempDir = io.Directory.systemTemp.createTempSync('aleka_video_');
     try {
-      // Write each PNG frame.
-      for (var i = 0; i < pngFrames.length; i++) {
-        final file = io.File(
-          '${tempDir.path}/frame_${(i + 1).toString().padLeft(4, '0')}.png',
-        );
-        file.writeAsBytesSync(pngFrames[i]);
+      // Repeat each frame according to its display duration so the encoder
+      // produces a constant-frame-rate video with the intended timing.
+      final repeatCounts = videoFrameRepeatCounts(delaysMs, fps);
+      var outputFrameIndex = 0;
+      for (var frameIndex = 0; frameIndex < pngFrames.length; frameIndex++) {
+        for (
+          var repetition = 0;
+          repetition < repeatCounts[frameIndex];
+          repetition++
+        ) {
+          outputFrameIndex++;
+          final file = io.File(
+            '${tempDir.path}/frame_${outputFrameIndex.toString().padLeft(4, '0')}.png',
+          );
+          file.writeAsBytesSync(pngFrames[frameIndex]);
+        }
       }
-
-      // Create concat file for per-frame timing.
-      final concatFile = io.File('${tempDir.path}/concat.txt');
-      final concatLines = <String>[];
-      for (var i = 0; i < pngFrames.length; i++) {
-        final durationSec = delaysMs[i] / 1000.0;
-        concatLines.add(
-          "file 'frame_${(i + 1).toString().padLeft(4, '0')}.png'",
-        );
-        concatLines.add('duration $durationSec');
-      }
-      // Last frame needs a second file reference (concat quirk).
-      if (pngFrames.isNotEmpty) {
-        concatLines.add(
-          "file 'frame_${pngFrames.length.toString().padLeft(4, '0')}.png'",
-        );
-      }
-      concatFile.writeAsStringSync(concatLines.join('\n'));
 
       // Run ffmpeg.
       final outputPath = '${tempDir.path}/output.mp4';
+      final fpsValue = fps.toString();
       final result = await io.Process.run(path, [
         '-y', // Overwrite.
-        '-f', 'concat',
-        '-safe', '0',
-        '-i', 'concat.txt',
+        '-framerate', fpsValue,
+        '-i', 'frame_%04d.png',
         '-c:v', 'libx264',
         '-pix_fmt', 'yuv420p',
         '-vf', "pad=ceil(iw/2)*2:ceil(ih/2)*2", // Even dimensions.
+        '-r', fpsValue,
         outputPath,
       ], workingDirectory: tempDir.path);
 
       if (result.exitCode != 0) {
         final stderr = (result.stderr as String).trim();
-        return (bytes: null, error: 'ffmpeg error (exit ${result.exitCode}): $stderr');
+        return (
+          bytes: null,
+          error: 'ffmpeg error (exit ${result.exitCode}): $stderr',
+        );
       }
 
       final outputFile = io.File(outputPath);
       if (!outputFile.existsSync()) {
-        return (bytes: null, error: 'ffmpeg completed but output file was not created.');
+        return (
+          bytes: null,
+          error: 'ffmpeg completed but output file was not created.',
+        );
       }
 
       return (bytes: outputFile.readAsBytesSync(), error: null);
@@ -150,7 +154,8 @@ Future<_FfmpegLocation> _findFfmpeg() async {
 
   return (
     path: null,
-    error: 'ffmpeg not found. Install ffmpeg to export videos:\n'
+    error:
+        'ffmpeg not found. Install ffmpeg to export videos:\n'
         '  macOS:  brew install ffmpeg\n'
         '  Linux:  sudo apt install ffmpeg\n'
         '  Windows: choco install ffmpeg',
