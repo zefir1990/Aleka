@@ -77,14 +77,19 @@ flutter analyze
 
 The repository includes a GitHub Actions workflow
 (`.github/workflows/deploy-pages.yml`) that builds the web app and publishes
-`build/web` to GitHub Pages on every push to `main`.
+`build/web` to the `gh-pages` branch on every push to `main`.
 
-1. In the repository settings, open **Pages** and set **Source** to
-   **GitHub Actions**.
-2. Push to `main` (or run the workflow manually).
+1. Push to `main` (or run the workflow manually). The first successful run
+   creates the `gh-pages` branch.
+2. In the repository settings, open **Pages**.
+3. Set **Source** to **Deploy from a branch**.
+4. Choose branch `gh-pages` and folder `/ (root)`.
 
 The workflow derives the correct `--base-href` from the repository name, so the
 app is served correctly at `https://<user>.github.io/<repository>/`.
+
+The `build/` directory stays gitignored. The workflow generates the web build
+and commits only that generated output to the `gh-pages` branch.
 
 To produce the same build locally:
 
